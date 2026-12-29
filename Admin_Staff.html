@@ -1586,9 +1586,11 @@
           const cancelled = b.status === 'Cancelled';
           const i = dayViewResults.indexOf(b);
           const ended = !cancelled && isSlotEnded(b.dateISO || b.date, b.time, b.duration);
-          const btns = cancelled ? ''
-            : ended ? `<button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel (not played)</button>`
-            : `<button type="button" class="bulk-slot-edit staff-edit-btn" onclick="dayViewEdit(${i})">✏️ Edit</button><button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel Booking</button>`;
+          // Same buttons as Search Bookings
+          const started = !cancelled && !ended && isSlotPast(b.dateISO || b.date, b.time);
+          const btns = cancelled ? '<span class="bulk-slot-past" style="color:#b3261e;">🚫 Cancelled' + (b.cancelledAt ? ' — ' + b.cancelledAt : '') + '</span>'
+            : ended ? `<span class="bulk-slot-past">Past</span><button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel Booking</button>`
+            : `${started ? '<span class="bulk-slot-past">In progress</span>' : ''}<button type="button" class="bulk-slot-edit staff-edit-btn" onclick="dayViewEdit(${i})">✏️ Edit</button><button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel Booking</button>`;
           const groupBadge = b.groupCode
             ? ` · <span style="color:var(--leather);font-weight:700;">${b.groupCode}</span>`
             : '';
@@ -1597,7 +1599,7 @@
             <div style="flex:1;">
               <strong class="dv-name" style="color:var(--navy);">${b.name}</strong>${b.teamName ? ` <span style="color:var(--leather);font-weight:700;">(Team: ${String(b.teamName).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})</span>` : ''} · ${b.mobile}
               <div style="font-size:12px;color:var(--muted);">
-                Net ${b.net} · ${b.players} player${b.players=='1'?'':'s'} · ${b.duration} · ${b.ball} · ₹${b.amount}${groupBadge}
+                ${/^net/i.test(String(b.net||'')) ? b.net : 'Net ' + b.net} · ${/^\d+$/.test(String(b.players||'').trim()) ? b.players + ' player' + (b.players=='1'?'':'s') : b.players} · ${b.duration} · ${b.ball} · ₹${b.amount}${groupBadge}
                 ${cancelled ? ' · <span style="color:#b3261e;font-weight:700;">CANCELLED</span>' : ''}
               </div>
             </div>
