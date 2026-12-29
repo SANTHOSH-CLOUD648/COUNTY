@@ -335,11 +335,11 @@
   .wk-pend-head{display:flex;justify-content:space-between;gap:8px;font-size:14.5px;}
   .wk-pend-head strong{color:var(--navy);}
   .wk-pend-sub{font-size:12.5px;color:#5a6152;margin:2px 0 8px;}
-  .wk-pend-ctrl{display:grid;grid-template-columns:110px 1fr 1fr 1fr;gap:6px;align-items:center;}
+  .wk-pend-ctrl{display:grid;grid-template-columns:100px repeat(4,1fr);gap:6px;align-items:center;}
   .wk-pend-ctrl input{min-height:44px;font-size:16px;padding:0 8px;border:1px solid #c9cfc3;border-radius:8px;width:100%;box-sizing:border-box;}
   .wk-pend-ctrl .wk-chip{min-height:44px;font-size:14px;}
   .wk-pend-go{grid-column:1 / -1;}
-  @media(max-width:420px){.wk-pend-ctrl{grid-template-columns:1fr 1fr 1fr;}.wk-pend-ctrl input{grid-column:1 / -1;}}
+  @media(max-width:420px){.wk-pend-ctrl{grid-template-columns:repeat(4,1fr);}.wk-pend-ctrl input{grid-column:1 / -1;}}
   @media(max-width:520px){.wk-extra{grid-template-columns:1fr 1fr;}.wk-extra .wk-x{grid-column:span 2;width:100%;}.wkx-who-wrap{grid-column:span 2;}}
   /* Edit modal */
   .edit-overlay{
@@ -443,6 +443,7 @@
   .wkm-cash{color:#1e7b34 !important;font-weight:700;}
   .wkm-upi{color:#1d5fb8 !important;font-weight:700;}
   .wkm-ppay{color:#5f259f !important;font-weight:700;}
+  .wkm-bank{color:#0b5394 !important;font-weight:700;}
   .wkm-pending{color:#c0271d !important;font-weight:700;}
   .wkm-free{color:#6b6b6b !important;font-weight:700;}
 </style>
@@ -1576,24 +1577,33 @@
 
       msg.textContent = `${data.results.length} booking${data.results.length>1?'s':''} across ${orderedTimes.length} time slot${orderedTimes.length>1?'s':''}.`;
       msg.className = 'admin-msg ok';
+      dayViewResults = data.results.slice();
+      noteTeams(data.results);
 
       area.innerHTML = orderedTimes.map(t => {
         const color = dayViewHourColor(t);
         const rows = grouped[t].map(b => {
           const cancelled = b.status === 'Cancelled';
+          const i = dayViewResults.indexOf(b);
+          const ended = !cancelled && isSlotEnded(b.dateISO || b.date, b.time, b.duration);
+          const btns = cancelled ? ''
+            : ended ? `<button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel (not played)</button>`
+            : `<button type="button" class="bulk-slot-edit staff-edit-btn" onclick="dayViewEdit(${i})">✏️ Edit</button><button type="button" class="bulk-slot-cancel staff-cancel-btn" onclick="staffCancelBooking(${i},'dv')">🚫 Cancel Booking</button>`;
           const groupBadge = b.groupCode
             ? ` · <span style="color:var(--leather);font-weight:700;">${b.groupCode}</span>`
             : '';
           return `
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid #f0ece0;${cancelled ? 'opacity:.55;' : ''}">
+          <div id="dvslot_${i}" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid #f0ece0;${cancelled ? 'opacity:.55;' : ''}">
             <div style="flex:1;">
-              <strong style="color:var(--navy);">${b.name}</strong>${b.teamName ? ` <span style="color:var(--leather);font-weight:700;">(Team: ${String(b.teamName).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})</span>` : ''} · ${b.mobile}
+              <strong class="dv-name" style="color:var(--navy);">${b.name}</strong>${b.teamName ? ` <span style="color:var(--leather);font-weight:700;">(Team: ${String(b.teamName).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')})</span>` : ''} · ${b.mobile}
               <div style="font-size:12px;color:var(--muted);">
                 Net ${b.net} · ${b.players} player${b.players=='1'?'':'s'} · ${b.duration} · ${b.ball} · ₹${b.amount}${groupBadge}
                 ${cancelled ? ' · <span style="color:#b3261e;font-weight:700;">CANCELLED</span>' : ''}
               </div>
             </div>
             <div style="font-size:11px;color:var(--muted);">Ref: ${b.ref}</div>
+            ${btns ? `<div class="normal-slot-btns" style="flex-basis:100%;margin-top:8px;">${btns}</div>` : ''}
+            <div class="staff-cancel-msg" id="dvcancelmsg${i}" style="flex-basis:100%;font-size:13px;font-weight:600;"></div>
           </div>`;
         }).join('');
         return `
@@ -1610,6 +1620,17 @@
     }
   }
   window.loadDayView = loadDayView;
+  let dayViewResults = [];
+  let editFromDayView = false;   // after saving an edit, refresh the Day View instead of the search list
+  function dayViewEdit(i){
+    const b = dayViewResults[i];
+    if(!b) return;
+    editFromDayView = true;
+    const dmy = (b.date && b.date.includes('/')) ? b.date
+      : (b.dateISO ? b.dateISO.slice(8,10)+'/'+b.dateISO.slice(5,7)+'/'+b.dateISO.slice(2,4) : '');
+    openEditModal(b.ref, b.mobile, b.name, b.groupCode || '', dmy, b.time, b.duration, b.net || 'Net 1', b.ball || '', b.players || '');
+  }
+  window.dayViewEdit = dayViewEdit;
 
   function bookFreeSlot(dateVal, timeVal){
     // Pre-fills the New Booking form right here on the same page (rather
@@ -2024,11 +2045,18 @@ Location: Mamangalam, Edappally, Kochi, Metro Pillar – 494`;
   // until the session has ENDED (e.g. a no-show team), so the rest of that
   // time can be booked by others; the server refuses ended ones ('too_late').
   let lastNormalResults = [];
-  async function staffCancelBooking(i){
-    const b   = lastNormalResults[i];
-    const msg = document.getElementById('ncancelmsg' + i);
-    const btn = document.querySelector('#nslot_' + i + ' .staff-cancel-btn');
+  async function staffCancelBooking(i, src){
+    const dv  = src === 'dv';
+    const b   = (dv ? dayViewResults : lastNormalResults)[i];
+    const slot = (dv ? '#dvslot_' : '#nslot_') + i, nameSel = dv ? ' .dv-name' : ' .bulk-group-name';
+    const msg = document.getElementById((dv ? 'dvcancelmsg' : 'ncancelmsg') + i);
+    const btn = document.querySelector(slot + ' .staff-cancel-btn');
     if(!b || !btn) return;
+    const doneRow = () => {   // Day View: dim the row and remove its buttons
+      if(!dv) return;
+      const row = document.querySelector(slot); if(row) row.style.opacity = '.55';
+      const eb = document.querySelector(slot + ' .staff-edit-btn'); if(eb) eb.remove();
+    };
     const ended = isSlotEnded(b.dateISO || b.date, b.time, b.duration);
     const ok = ended
       ? confirm(`This session has already ended.\n\nMark it as CANCELLED (not played)?\n\n${b.name}${b.mobile ? ' (' + b.mobile + ')' : ''}\n` +
@@ -2050,20 +2078,22 @@ Location: Mamangalam, Edappally, Kochi, Metro Pillar – 494`;
         b.status = 'Cancelled';
         btn.remove();
         msg.style.color = '#1c4a22';
+        doneRow();
         if(ended){
           msg.textContent = `✅ Booking ${b.ref} marked as cancelled (not played).`;
-          const nm0 = document.querySelector('#nslot_' + i + ' .bulk-group-name');
+          const nm0 = document.querySelector(slot + nameSel);
           if(nm0) nm0.style.textDecoration = 'line-through';
           return;
         }
         msg.textContent = `✅ Booking ${b.ref} cancelled. The net is free again.`;
         // Send the cancellation to the customer (same message as Main Admin)
         const shareHost = document.createElement('div');
-        shareHost.id = 'staffCancelShare' + i;
+        shareHost.id = (dv ? 'dvCancelShare' : 'staffCancelShare') + i;
+        if(dv) shareHost.style.flexBasis = '100%';
         msg.insertAdjacentElement('afterend', shareHost);
-        showCancelShareButtons('staffCancelShare' + i, null,
+        showCancelShareButtons(shareHost.id, null,
           buildSingleCancelMessage(b.name, b.mobile, b.ref, b.groupCode || '', b.date, b.time));
-        const nm = document.querySelector('#nslot_' + i + ' .bulk-group-name');
+        const nm = document.querySelector(slot + nameSel);
         if(nm) nm.style.textDecoration = 'line-through';
       } else if(data.status === 'too_late'){
         btn.remove();
@@ -2168,6 +2198,7 @@ https://countyindoornetz.com/Client_Booking.html`;
   function staffEditBooking(i){
     const b = lastNormalResults[i];
     if(!b) return;
+    editFromDayView = false;
     const dmy = (b.date && b.date.includes('/')) ? b.date
       : (b.dateISO ? b.dateISO.slice(8,10)+'/'+b.dateISO.slice(5,7)+'/'+b.dateISO.slice(2,4) : '');
     openEditModal(b.ref, b.mobile, b.name, b.groupCode || '', dmy, b.time, b.duration, b.net || 'Net 1', b.ball || '', b.players || '');
@@ -2677,7 +2708,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
         document.getElementById('editReceipt').style.display = 'block';
 
         // Refresh the search results in the background
-        setTimeout(()=> { try { searchNormalBookings(); } catch(e){} }, 500);
+        setTimeout(()=> { try { if(editFromDayView) loadDayView(); else searchNormalBookings(); } catch(e){} }, 500);
       } else if(result.status === 'prime_rule' || result.status === 'settings_changed' || result.status === 'locked'){
         msg.textContent = '⚠️ ' + (result.message || 'This change does not match the current booking rules.');
         msg.className = 'edit-msg err';
@@ -3039,7 +3070,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
   }
   const extrasText = xs => xs.map(x => `${esc(x.item.replace('Accessories – ',''))}${x.qty>1?' ×'+x.qty:''} ${rupees(x.amount)}`).join(', ');
   // Short payment-mode names for the detail line
-  const MODE_SHORT = { cash:'Cash', upi:'PTM', ppay:'PPAY', pending:'Pending', free:'Club' };
+  const MODE_SHORT = { cash:'Cash', upi:'PTM', ppay:'PPAY', pending:'Pending', free:'Club', bank:'Bank' };
   const ITEM_SHORT = it => String(it).replace('Accessories – ','').replace('Throwers Charge','Thrower').replace('Coaching Charges','Coaching');
   // "Adv 200 (PTM), Nets 400 (Cash) + 200 (PTM), Ball 500 (PTM), 2 AP 300 (Cash)"
   const n2 = v => Number(v||0).toLocaleString('en-IN');
@@ -3386,16 +3417,69 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
 
   /* ---------- Collect Pending (amounts left unpaid on an earlier date) ---------- */
   let pendList = [], pendSel = {};
+  let pcolEdit = null;    // { id, amount, mode, date, msg } while a collection is being edited
   function renderPcols(){
     const el = $('wkPcolList'); if(!el) return;
     if(!pcols.length){ el.innerHTML = '<div style="font-size:13.5px;color:#5a6152;padding:6px 0;">No pending amounts collected on this date. Use 💰 Collect Pending above.</div>'; return; }
     const tot = pcols.reduce((a,c)=>a+c.amount,0);
-    el.innerHTML = pcols.map(c => `<div class="wk-pend-item">
-        <div class="wk-pend-head"><span><strong>${esc(c.name)}</strong> · ${esc(c.what)}</span><strong>${rupees(c.amount)} ${MODE_SHORT[c.mode]||''}</strong></div>
+    el.innerHTML = pcols.map(c => {
+      const ed = pcolEdit && pcolEdit.id === c.id ? pcolEdit : null, I = esc(c.id);
+      const editor = ed ? `<div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+          <label class="admin-lbl" for="wkPcEdAmt" style="margin:0;min-width:92px;">Amount</label>
+          <input type="number" min="1" inputmode="numeric" id="wkPcEdAmt" value="${ed.amount}" aria-label="Amount received" oninput="wkPcolEdField('amount', this.value)" style="max-width:170px;">
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px;">
+          ${['cash','upi','ppay','bank'].map(m => `<button type="button" class="wk-chip${ed.mode===m?' active':''}" onclick="wkPcolEdField('mode','${m}')">${MODE_SHORT[m]}</button>`).join('')}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+          <label class="admin-lbl" for="wkPcEdDate" style="margin:0;min-width:92px;">Collected on</label>
+          <input type="date" id="wkPcEdDate" value="${ed.date}" min="${esc(c.bookDate||'')}" oninput="wkPcolEdField('date', this.value)" style="max-width:170px;">
+        </div>
+        ${ed.msg ? `<div class="admin-msg ${ed.msg.ok?'ok':'err'}" style="display:block;margin:6px 0 0;">${esc(ed.msg.text)}</div>` : ''}
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button type="button" class="wk-rec-btn" onclick="wkSaveCollect('${I}')">Save</button>
+          <button type="button" class="wk-link" onclick="wkEditCollect(null)">Cancel</button>
+        </div>` : '';
+      return `<div class="wk-pend-item">
+        <div class="wk-pend-head"><span><strong>${esc(c.name)}</strong> · ${esc(c.what)}</span><strong>${rupees(c.amount)} <span class="wkm-${c.mode}">${MODE_SHORT[c.mode]||''}</span></strong></div>
         <div class="wk-pend-sub">Pending from ${fmtD(c.bookDate)} · collected ${fmtD(c.date)}
-          <button type="button" class="wk-del-btn" style="margin-left:8px;" onclick="wkDelCollect('${esc(c.id)}')" aria-label="Remove this collection">Remove</button></div>
-      </div>`).join('') + `<div style="font-size:13.5px;font-weight:700;color:var(--navy);padding:2px 0 6px;">Total collected: ${rupees(tot)}</div>`;
+          ${ed ? '' : `<button type="button" class="wk-rec-btn edit" style="margin-left:8px;min-height:32px;padding:4px 12px;" onclick="wkEditCollect('${I}')" aria-label="Edit this collection">Edit</button>
+          <button type="button" class="wk-del-btn" style="margin-left:4px;" onclick="wkDelCollect('${I}')" aria-label="Remove this collection">Remove</button>`}</div>
+        ${editor}
+      </div>`; }).join('') + `<div style="font-size:13.5px;font-weight:700;color:var(--navy);padding:2px 0 6px;">Total collected: ${rupees(tot)}</div>`;
   }
+  window.wkEditCollect = function(id){
+    const c = id ? pcols.find(x => x.id === id) : null;
+    pcolEdit = c ? { id:c.id, amount:c.amount, mode:c.mode, date:c.date, msg:null } : null;
+    renderPcols();
+  };
+  window.wkPcolEdField = function(k, v){
+    if(!pcolEdit) return;
+    pcolEdit[k] = v;
+    if(k === 'mode') renderPcols();   // re-draw the chips (typing in boxes keeps focus)
+  };
+  window.wkSaveCollect = async function(id){
+    const c = pcols.find(x => x.id === id); if(!c || !pcolEdit) return;
+    const amt = Math.round(Number(pcolEdit.amount)), date = pcolEdit.date;
+    const fail = text => { pcolEdit.msg = { ok:false, text }; renderPcols(); };
+    if(!(amt > 0)) return fail('Enter the amount received.');
+    if(!pcolEdit.mode) return fail('Choose Cash, PTM, PPAY or Bank.');
+    if(!date) return fail('Choose the date it was collected.');
+    if(c.bookDate && date < c.bookDate) return fail(`The collected date can't be before ${fmtD(c.bookDate)}.`);
+    $('wkPcolList').querySelectorAll('button').forEach(b => b.disabled = true);
+    try{
+      const data = await wkApi({ action:'wkEditCollect', payload:{ id, amount:amt, mode:pcolEdit.mode, date } }, 45000);
+      if(!data || data.status !== 'ok') throw new Error(failText(data));
+      const day = $('wkRegDate').value || todayISO();
+      delete dayCache[c.date]; delete dayCache[date]; delete dayCache[c.bookDate];
+      Object.assign(c, { amount:amt, mode:pcolEdit.mode, date });
+      if(date !== day) pcols = pcols.filter(x => x.id !== id);   // moved to another day
+      pcolEdit = null;
+      renderRegister();
+      if($('wkPendPanel').style.display !== 'none') loadPendList();
+      if(date !== day) alert(`✅ Saved. This collection now shows on ${fmtD(date)}.`);
+    }catch(err){ fail('❌ ' + (err.message || failText())); }
+  };
   function renderPendPanel(msg){
     const el = $('wkPendPanel'); if(!el) return;
     const day = $('wkRegDate').value || todayISO();
@@ -3410,7 +3494,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
           <div class="wk-pend-sub">Pending from ${fmtD(x.date)}${x.amount !== x.original ? ` · ${rupees(x.original - x.amount)} already collected` : ''}</div>
           <div class="wk-pend-ctrl">
             <input type="number" min="1" max="${x.amount}" inputmode="numeric" id="wkPendAmt${i}" value="${sel.amount != null ? sel.amount : x.amount}" aria-label="Amount received" oninput="wkPendAmt(${i}, this.value)">
-            ${['cash','upi','ppay'].map(m => `<button type="button" class="wk-chip${sel.mode===m?' active':''}" onclick="wkPendMode(${i},'${m}')">${MODE_SHORT[m]}</button>`).join('')}
+            ${['cash','upi','ppay','bank'].map(m => `<button type="button" class="wk-chip${sel.mode===m?' active':''}" onclick="wkPendMode(${i},'${m}')">${MODE_SHORT[m]}</button>`).join('')}
             <button type="button" class="add-btn wk-pend-go" style="margin-top:4px;" onclick="wkCollect(${i})">Collect</button>
           </div>
         </div>`; }).join('') : '<div style="font-size:13.5px;color:#5a6152;">🎉 Nothing pending — everyone has paid.</div>'}`;
@@ -3436,7 +3520,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
     const x = pendList[i]; if(!x) return;
     const sel = pendSel[i] || {};
     const amt = Math.round(Number(sel.amount != null ? sel.amount : x.amount));
-    if(!sel.mode){ renderPendPanel({ ok:false, text:`Choose how ${x.name} paid: Cash, PTM or PPAY.` }); return; }
+    if(!sel.mode){ renderPendPanel({ ok:false, text:`Choose how ${x.name} paid: Cash, PTM, PPAY or Bank.` }); return; }
     if(!(amt > 0) || amt > x.amount){ renderPendPanel({ ok:false, text:`Enter an amount between 1 and ${x.amount} for ${x.name}.` }); return; }
     const day = $('wkRegDate').value || todayISO();
     $('wkPendPanel').querySelectorAll('button').forEach(b => b.disabled = true);
@@ -3445,7 +3529,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
       if(!data || data.status !== 'ok') throw new Error(failText(data));
       pcols.push({ id:data.id, date:day, ref:x.ref, part:x.part, name:x.name, bookDate:x.date, what:x.what, amount:amt, mode:sel.mode });
       delete dayCache[day]; delete dayCache[x.date];
-      renderPcols();
+      renderRegister();
       await loadPendList({ ok:true, text:`✅ Collected ${rupees(amt)} (${MODE_SHORT[sel.mode]}) from ${x.name} on ${fmtD(day)}.` });
     }catch(err){ renderPendPanel({ ok:false, text:'❌ ' + (err.message || failText()) }); }
   };
@@ -3456,8 +3540,9 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
       const data = await wkApi({ action:'wkDelCollect', id }, 45000);
       if(!data || data.status !== 'ok') throw new Error(failText(data));
       pcols = pcols.filter(x => x.id !== id);
+      if(pcolEdit && pcolEdit.id === id) pcolEdit = null;
       delete dayCache[c.date]; delete dayCache[c.bookDate];
-      renderPcols();
+      renderRegister();
       if($('wkPendPanel').style.display !== 'none') loadPendList();
     }catch(err){ alert('❌ ' + (err.message || failText())); }
   };
@@ -3467,7 +3552,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
   const dayCache = {};   // date -> last data loaded (shown at once when you come back to that date)
   let pcols = [];         // pending amounts collected on the register date
   function clearDay(){
-    bookings = []; walkins = []; advances = {}; pcols = [];
+    bookings = []; walkins = []; advances = {}; pcols = []; pcolEdit = null;
     Object.keys(payments).forEach(k => delete payments[k]);
   }
   function applyDay(day, data){
@@ -3774,7 +3859,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
   /* ---------- Register ---------- */
   function renderRegister(){
     const day = $('wkRegDate').value || todayISO();
-    const tot = { cash:0, upi:0, ppay:0, pending:0, free:0, mins:0, sessions:0 };
+    const tot = { cash:0, upi:0, ppay:0, pending:0, free:0, bank:0, mins:0, sessions:0 };   // bank: only pending collected by Bank
     const netMins = {};   // net -> minutes actually played (recorded bookings + walk-ins)
     const addNetMins = (n, m) => { if(n && m > 0) netMins[n] = (netMins[n]||0) + m; };
     const groups = {};
@@ -3870,6 +3955,9 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
       if(a.date === day){ tot[a.mode] += a.amount; advIn.push(a); }
       if(a.status === 'refunded' && a.refundDate === day){ tot[a.mode] -= a.amount; advOut.push(a); }
     });
+    // Pending amounts from earlier days collected today: counted in today's Cash / PTM / PPAY and Received
+    const pcIn = pcols.filter(c => c.date === day && tot[c.mode] !== undefined);
+    pcIn.forEach(c => { tot[c.mode] += c.amount; });
 
     // hours actually played on each net
     const nMax = (typeof MAX_NETS === 'number' && MAX_NETS > 0) ? MAX_NETS : 4;
@@ -3885,11 +3973,12 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
       <div class="wk-card"><div class="lbl wkm-upi">Paytm (PTM)</div><div class="val wkm-upi">${rupees(tot.upi)}</div></div>
       <div class="wk-card"><div class="lbl wkm-ppay">PhonePe (PPAY)</div><div class="val wkm-ppay">${rupees(tot.ppay)}</div></div>
       <div class="wk-card pending"><div class="lbl wkm-pending">Pending</div><div class="val wkm-pending">${rupees(tot.pending)}</div></div>
+      ${tot.bank ? `<div class="wk-card" style="grid-column:span 2;"><div class="lbl wkm-bank">Bank (pending collected)</div><div class="val wkm-bank">${rupees(tot.bank)}</div></div>` : ''}
       <div class="wk-card big wk-tot-box">
         <div class="wk-tb-title">Total Amount · ${dp[2]}/${dp[1]}/${dp[0].slice(2)}</div>
         <div class="wk-tb-row">
-          <div class="wk-tb-cell"><div class="lbl">Received</div><div class="val">${rupees(tot.cash + tot.upi + tot.ppay)}</div></div>
-          <div class="wk-tb-cell"><div class="lbl">Collected</div><div class="val">${rupees(tot.cash + tot.upi + tot.ppay + tot.pending)}</div></div>
+          <div class="wk-tb-cell"><div class="lbl">Received</div><div class="val">${rupees(tot.cash + tot.upi + tot.ppay + tot.bank)}</div></div>
+          <div class="wk-tb-cell"><div class="lbl">Collected</div><div class="val">${rupees(tot.cash + tot.upi + tot.ppay + tot.bank + tot.pending - pcIn.reduce((a,c)=>a+c.amount,0))}</div></div>
         </div>
         <div class="lbl wk-tb-foot">${bkTotal - notRecorded}/${bkTotal} booking${bkTotal===1?'':'s'} recorded : ${hrsText(tot.mins)} of nets</div>
       </div>`;
@@ -3918,6 +4007,7 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
       + (tot.free ? `${pd.length?'<br>':''}<strong>No-charge club sessions:</strong> ${tot.free}` : '')
       + (advIn.length ? `<br><strong>Advances received for bookings:</strong> ` + advIn.map(a => `${esc(a.name)} ${rupees(a.amount)} <span class="wkm-${a.mode}">(${MODE_SHORT[a.mode]})</span> for ${fmtD(a.forDate)}`).join(' · ') : '')
       + (advOut.length ? `<br><strong>Advances refunded:</strong> ` + advOut.map(a => `${esc(a.name)} −${rupees(a.amount)} <span class="wkm-${a.mode}">(${MODE_SHORT[a.mode]})</span>`).join(' · ') : '')
+      + (pcIn.length ? `<br><strong>Pending collected today:</strong> ` + pcIn.map(c => `${esc(c.name)} ${rupees(c.amount)} <span class="wkm-${c.mode}">(${MODE_SHORT[c.mode]})</span> for ${fmtD(c.bookDate)}`).join(' · ') : '')
       + (advNext.length ? `<br><strong>Advances for next booking:</strong> ` + advNext.map(x => `${esc(x.name)} ${rupees(x.amount)} <span class="wkm-${x.mode}">(${MODE_SHORT[x.mode]})</span>`).join(' · ') : '');
     const pdBody = $('wkBreakdown').innerHTML.replace(/^<br>/, '');
     $('wkBreakdown').innerHTML = pdBody ? `<div class="wk-pd-title">Payment Details</div>${pdBody}` : '';
@@ -3985,6 +4075,6 @@ Your booking has been updated. Thank you for your cooperation! See you at the ne
   renderNets(); wkRenderNT(); renderModes(); updateEntryTotals(); renderRegister();
 })();
 </script>
-<div id="pageVersion" style="text-align:center;font-size:11px;color:#9aa39a;padding:14px 0 18px;">Page version: 29 Oct 2026 (team names)</div>
+<div id="pageVersion" style="text-align:center;font-size:11px;color:#9aa39a;padding:14px 0 18px;">Page version: 29 Dec 2026 (Bank in Collect Pending)</div>
 </body>
 </html>
